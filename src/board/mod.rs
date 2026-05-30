@@ -4,6 +4,8 @@ pub mod apollo4bp;
 pub mod msp430fr5994;
 #[cfg(board = "qemu")]
 pub mod qemu;
+#[cfg(board = "stm32f407g")]
+pub mod stm32f407g;
 
 #[macro_export]
 macro_rules! set_bit_field {
@@ -42,6 +44,8 @@ pub fn board_init() {
     apollo4bp::init::am_hw_init();
     #[cfg(board = "qemu")]
     ();
+    #[cfg(board = "stm32f407g")]
+    stm32f407g::init();
     #[cfg(board = "msp430fr5994")]
     msp430fr5994::init();
 }
@@ -55,6 +59,8 @@ pub fn hprintln(args: core::fmt::Arguments) {
     apollo4bp::am_hprintln(args);
     #[cfg(board = "qemu")]
     qemu::qemu_hprintln(args);
+    #[cfg(board = "stm32f407g")]
+    stm32f407g::stm32_hprintln(args);
     #[cfg(board = "msp430fr5994")]
     msp430fr5994::print::msp430_hprintln(args);
 }
@@ -70,6 +76,8 @@ pub fn hprint(args: core::fmt::Arguments) {
     apollo4bp::am_hprint(args);
     #[cfg(board = "qemu")]
     qemu::qemu_hprint(args);
+    #[cfg(board = "stm32f407g")]
+    stm32f407g::stm32_hprint(args);
     #[cfg(board = "msp430fr5994")]
     msp430fr5994::print::msp430_hprint(args);
 }
@@ -123,6 +131,14 @@ macro_rules! board {
     };
 }
 
+#[cfg(board = "stm32f407g")]
+#[macro_export]
+macro_rules! board {
+    ($var: ident) => {
+        crate::board::stm32f407g::$var
+    };
+}
+
 #[cfg(board = "apollo4bp")]
 pub const HEAP_SIZE: usize = apollo4bp::HEAP_SIZE;
 #[cfg(board = "apollo4bp")]
@@ -148,6 +164,19 @@ pub const PM_JOURNAL_SIZE: usize = qemu::PM_JOURNAL_SIZE;
 pub const STACK_SIZE: usize = qemu::STACK_SIZE;
 #[cfg(board = "qemu")]
 pub const TASK_NUM_LIMIT: usize = qemu::TASK_NUM_LIMIT;
+
+#[cfg(board = "stm32f407g")]
+pub const HEAP_SIZE: usize = stm32f407g::HEAP_SIZE;
+#[cfg(board = "stm32f407g")]
+pub const PM_HEAP_SIZE_PER_TASK: usize = stm32f407g::PM_HEAP_SIZE_PER_TASK;
+#[cfg(board = "stm32f407g")]
+pub const BOOT_PM_HEAP_SIZE: usize = stm32f407g::BOOT_PM_HEAP_SIZE;
+#[cfg(board = "stm32f407g")]
+pub const PM_JOURNAL_SIZE: usize = stm32f407g::PM_JOURNAL_SIZE;
+#[cfg(board = "stm32f407g")]
+pub const STACK_SIZE: usize = stm32f407g::STACK_SIZE;
+#[cfg(board = "stm32f407g")]
+pub const TASK_NUM_LIMIT: usize = stm32f407g::TASK_NUM_LIMIT;
 
 #[cfg(board = "msp430fr5994")]
 pub const HEAP_SIZE: usize = msp430fr5994::HEAP_SIZE;

@@ -37,6 +37,8 @@ const TASK_STORE_PMEM_SZ: usize = 354;
 const TASK_STORE_PMEM_SZ: usize = 2000;
 #[cfg(board = "qemu")]
 const TASK_STORE_PMEM_SZ: usize = 800;
+#[cfg(board = "stm32f407g")]
+const TASK_STORE_PMEM_SZ: usize = 800;
 const ITER: usize = BENCH_ITER * NUM_SENSORS;
 
 declare_pm_loop_cnt!(BENCH_ITER_CNT, 0);

@@ -41,6 +41,10 @@ const BENCH_TIME: Time = 9000;
 #[cfg(board = "qemu")]
 const BENCH_TIME: Time = 9000;
 
+#[cfg(feature = "power_failure")]
+#[cfg(board = "stm32f407g")]
+const BENCH_TIME: Time = 9000;
+
 const BENCH_ITER: usize = 5;
 // const BENCH_ITER: usize = 50;
 

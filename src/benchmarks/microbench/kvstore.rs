@@ -201,6 +201,8 @@ impl Hash for usize {
 }
 #[cfg(board = "qemu")]
 const INSERT_NUM: usize = 20;
+#[cfg(board = "stm32f407g")]
+const INSERT_NUM: usize = 20;
 #[cfg(board = "apollo4bp")]
 const INSERT_NUM: usize = 50;
 #[cfg(board = "msp430fr5994")]

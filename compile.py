@@ -17,7 +17,7 @@ def main():
     )
     parser.add_argument(
         "--board",
-        choices=["apollo4bp", "msp430fr5994", "qemu"],
+        choices=["apollo4bp", "msp430fr5994", "qemu", "stm32f407g"],
         default="msp430fr5994",
         help="Target development board",
     )

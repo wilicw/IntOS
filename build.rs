@@ -68,6 +68,11 @@ fn main() {
             board_flag = "apollo4bp";
             println!("cargo:rustc-cfg=armv7em");
         }
+        "stm32f407g" => {
+            ld_script_path.push_str("stm32f407g");
+            board_flag = "stm32f407g";
+            println!("cargo:rustc-cfg=armv7em");
+        }
         "msp430fr5994" => {
             ld_script_path.push_str("msp430");
             board_flag = "msp430fr5994";

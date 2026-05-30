@@ -294,6 +294,8 @@ pub fn benchmark_clock() -> u32 {
     return arch::arch_get_system_clock_cycles();
     #[cfg(board = "apollo4bp")]
     return arch::arch_get_cycle_cnt();
+    #[cfg(board = "stm32f407g")]
+    return arch::arch_get_cycle_cnt();
     #[cfg(board = "msp430fr5994")]
     return arch::arch_get_system_clock_cycles();
     #[cfg(board = "test")]
