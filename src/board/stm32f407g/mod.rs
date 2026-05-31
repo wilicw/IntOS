@@ -1,3 +1,4 @@
+pub mod pm_persist;
 pub mod spi_fram;
 pub mod uart;
 

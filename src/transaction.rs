@@ -77,6 +77,10 @@ impl Transaction {
             tx_cache.cache_result(res);
             self.journal.unwrap_unchecked().get_mut().clear()
         };
+        // Persist the just-committed `.pmem` image to external F-RAM so it
+        // survives a real power loss (boards with no on-chip NVM only).
+        #[cfg(board = "stm32f407g")]
+        crate::board::stm32f407g::pm_persist::checkpoint();
     }
 
     pub fn commit_no_replay(&mut self) {

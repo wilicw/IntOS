@@ -319,9 +319,25 @@ unsafe fn init_ram() {
     let count = &_edata as *const u8 as usize - &_sdata as *const u8 as usize;
     ptr::copy_nonoverlapping(&_sidata as *const u8, &mut _sdata as *mut u8, count);
 
-    // This can be avoided
-    let count = &_epmem as *const u8 as usize - &_spmem as *const u8 as usize;
-    ptr::copy_nonoverlapping(&_sipmem as *const u8, &mut _spmem as *mut u8, count);
+    // Persistent memory. On boards with no on-chip NVM we shadow `.pmem` in the
+    // external F-RAM: restore the freshest snapshot on a warm boot, and only
+    // seed `.pmem` from the flash image on a genuine first/cold boot.
+    #[cfg(board = "stm32f407g")]
+    {
+        use crate::board::stm32f407g::pm_persist;
+        let restored = pm_persist::restore();
+        if !restored {
+            let count = &_epmem as *const u8 as usize - &_spmem as *const u8 as usize;
+            ptr::copy_nonoverlapping(&_sipmem as *const u8, &mut _spmem as *mut u8, count);
+        }
+        pm_persist::on_boot(restored);
+    }
+    #[cfg(not(board = "stm32f407g"))]
+    {
+        // This can be avoided
+        let count = &_epmem as *const u8 as usize - &_spmem as *const u8 as usize;
+        ptr::copy_nonoverlapping(&_sipmem as *const u8, &mut _spmem as *mut u8, count);
+    }
 
     // let count = &_emagic as *const u8 as usize - &_smagic  as *const u8 as usize;
     // ptr::copy_nonoverlapping(&_simagic  as *const u8, &mut _smagic  as *mut u8, count);
