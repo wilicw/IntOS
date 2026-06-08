@@ -4,7 +4,9 @@ IntOS is an intermittent multithreaded embedded RTOS based on FreeRTOS for resea
 The kernel and user appliaction are all written in the Rust programming language. The Rust type system is used to enforce safe programming rules defined by the framework
 to guarantee the crash consistency and Persistent Memory Safty.
 
-Currently, we support three platforms: QEMU, Apollo 4 Blue Plus, MSP430Fr5994. For evaluation of functionality, please just follow the instruction for QEMU.
+Currently, we support four platforms: QEMU, Apollo 4 Blue Plus, MSP430Fr5994, and STM32F4-Discovery (STM32F407G). For evaluation of functionality, please just follow the instruction for QEMU.
+
+The STM32F407G is a recent port: unlike the MSP430 (on-chip FRAM) and Apollo4 (on-chip MRAM), the STM32F407 has no on-chip non-volatile memory, so its persistent `.pmem` section is backed by an **external SPI F-RAM** chip via snapshot-on-commit. See [Instructions for STM32F407G](#how-to-stm32) for usage and [doc/STM32F407G_PORT.md](./doc/STM32F407G_PORT.md) for the full design.
 
 # Table of Content
 - [Overview](#overview)
@@ -20,6 +22,7 @@ Currently, we support three platforms: QEMU, Apollo 4 Blue Plus, MSP430Fr5994. F
     * [Instructions for QEMU](#how-to-qemu)
     * [Instructions for MSP430FR5994](#how-to-msp)
     * [Instructions for APOLLO4](#how-to-apollo)
+    * [Instructions for STM32F407G](#how-to-stm32)
     * [Write Your Own Application](#how-to-write-an-app)
 - [API Reference](#api-reference)
 
@@ -67,7 +70,7 @@ rustup toolchain add nightly-2022-04-01
 ## How to compile and run benchmark applications
 You can compile the os and benchmarks/example applications using the provided python script
 ```console
-./compile.py --board [qemu|apollo4bp|msp430fr5994] --bench [app name] [--run (for qemu)]
+./compile.py --board [qemu|apollo4bp|msp430fr5994|stm32f407g] --bench [app name] [--run (for qemu)]
 ```
 For example, if you want to run the "bc" app using QEMU:
 ```console
@@ -87,7 +90,7 @@ Here we list a few important ones. For a complete list, run the `compile.py -h`.
 <br>
 | Arg |            Description       |
 | ---------|---------------------------- | 
-| --board | Specify the target development boards: qemu or msp430fr5994 or apollo4bp | 
+| --board | Specify the target development boards: qemu or msp430fr5994 or apollo4bp or stm32f407g | 
 | --bench  | Specify the benchmark app to run, if not specified, a user registered app will be run |
 | --fail   | Run with power failure injection |
 | --pf_freq  | Used with --fail, specify power failure frequency. e.g. 1ms, 5ms |
@@ -223,6 +226,51 @@ arm-none-eabi-gdb -x apollo.gdb <path/to/binary>
 ```
 
 After the binary is loaded onto the board, enter 'c' to run. The application will print message to the gdb interface and port 2333 (TCP/IP)  .
+
+<!-- TOC --><a name="how-to-stm32"></a>
+## Instructions for the STM32F407G (STM32F4-Discovery) platform
+
+The STM32F4-Discovery (MCU: STM32F407VG, Cortex-M4F) has **no on-chip non-volatile memory**, so this port keeps `.pmem` in ordinary SRAM and backs it with an **external SPI F-RAM** chip (Infineon/Cypress **CY15B108QI**, 8 Mbit). The whole `.pmem` section is snapshotted to F-RAM on every transaction commit and restored on boot, which makes IntOS genuinely intermittent on this board. A persistent `BOOT_COUNT` is printed each boot so you can observe state surviving real power cycles.
+
+For the complete design (wiring, linker map, snapshot/restore atomicity, boot flow), see **[doc/STM32F407G_PORT.md](./doc/STM32F407G_PORT.md)**.
+
+### Hardware
+- STM32F4-Discovery board, programmed/debugged through the on-board **ST-LINK/V2.1** (mini-USB CN1). No external programmer needed.
+- External **CY15B108QI** F-RAM wired to **SPI1**: CS#→PB0, MISO→PA6, MOSI→PA7, SCK→PA5; WP#/HOLD#/VDD→3V3, VSS→GND. Add a 100 nF decoupling cap and a 10 kΩ pull-up on CS# (PB0). Full wiring table is in the port doc.
+
+### Install the toolchain (Debian/Ubuntu)
+```console
+sudo apt install gcc-arm-none-eabi openocd
+```
+
+### Compile for STM32F407G
+```console
+./compile.py --board stm32f407g --bench [app]
+```
+The output ELF is at `target/thumbv7em-none-eabihf/release/intos` (OpenOCD reads the ELF directly — no objcopy/.bin step needed).
+
+### Flash and run with semihosting (default console)
+Debug output uses ARM semihosting over ST-LINK, so it appears directly in the OpenOCD terminal — no extra serial cable. Program, enable semihosting, then reset, in that order:
+```console
+sudo openocd -f interface/stlink-v2-1.cfg -f target/stm32f4x.cfg \
+  -c "program target/thumbv7em-none-eabihf/release/intos verify" \
+  -c "arm semihosting enable" \
+  -c "reset run"
+```
+OpenOCD stays attached and the console streams into that terminal; press **Ctrl-C** to stop. Note: with semihosting, the firmware only runs while OpenOCD is attached (each print halts the core until the debugger services it), which is fine for functional evaluation. A standalone USART2 (PA2, 115200 8N1) console is also available — see the port doc.
+
+> The on-board probe is ST-LINK/V2.1, so the V2.1 interface is passed explicitly. `sudo` is used because no udev rules are installed by default; the port doc shows the udev rule to drop the `sudo`.
+
+### Testing power-failure persistence
+On the first boot you will see `[PM] Boot #1 (cold start)`. To prove `.pmem` survives **real** power loss, Ctrl-C OpenOCD, **physically unplug** the board's USB (an OpenOCD `reset run` does not clear SRAM, so it won't exercise restore), then replug and re-run the same command — the counter climbs to `[PM] Boot #2 (resumed from FRAM)`, `#3`, `#4`… across power cycles.
+
+To force a fresh cold start (reset `BOOT_COUNT` to 1), build once with `--fram_wipe`, which wipes the F-RAM snapshot slots on boot, then reflash without the flag:
+```console
+./compile.py --board stm32f407g --bench [app] --fram_wipe
+```
+
+### What the port adds
+The port consists of a new `stm32f407g` board (linker script `link_scripts/link_stm32f407g.x`, board module `src/board/stm32f407g/` with the SPI F-RAM driver and the `.pmem` snapshot/restore layer), plus small per-board dispatch and constant arms across the kernel. The kernel core (scheduler, PM, transactions) is unchanged: `Transaction::commit()` simply calls the board's `checkpoint()` to push the committed `.pmem` image to F-RAM, and `init_ram()` restores it on boot. The full file-by-file change summary is in [doc/STM32F407G_PORT.md](./doc/STM32F407G_PORT.md).
 
 <!-- TOC --><a name="how-to-write-an-app"></a>
 ## Write your own application
