@@ -33,11 +33,28 @@ extern "C" {
 const SLOT_A_BASE: u32 = 0x01_0000;
 const SLOT_B_BASE: u32 = 0x03_0000;
 
-/// Per-slot layout: [ seq:u32 | len:u32 | data:len | magic:u32 ].
+/// Per-slot layout: [ seq:u32 | sig:u32 | len:u32 | data:len | magic:u32 ].
 const OFF_SEQ: u32 = 0;
-const OFF_LEN: u32 = 4;
-const OFF_DATA: u32 = 8;
+const OFF_SIG: u32 = 4;
+const OFF_LEN: u32 = 8;
+const OFF_DATA: u32 = 12;
 const VALID_MAGIC: u32 = 0x494E_5453; // "INTS"
+
+/// Firmware signature: a value that changes whenever the code is recompiled,
+/// derived from the runtime addresses of two address-taken functions (function
+/// layout shifts on any recompile -- different benchmark, feature flag, etc).
+///
+/// A `.pmem` snapshot embeds absolute code addresses (task entry points in
+/// `task_func`, and saved PCs on each task stack). Restoring a snapshot written
+/// by a *different* binary would resume tasks at stale addresses -> HARD FAULT.
+/// `restore` stamps every snapshot with this signature and rejects any snapshot
+/// whose signature differs, so a firmware change cleanly falls back to a cold
+/// start instead of faulting.
+fn firmware_sig() -> u32 {
+    let a = restore as usize as u32;
+    let b = crate::task::idle_fn as usize as u32;
+    a.rotate_left(13) ^ b.wrapping_mul(0x9E37_79B1)
+}
 
 /// Sequence number of the snapshot currently in F-RAM, and the slot to write
 /// next. Volatile (reset on every boot) and re-derived from F-RAM in `restore`.
@@ -83,7 +100,10 @@ fn write_u32(addr: u32, v: u32) {
 
 /// Return the slot's sequence number if it holds a valid snapshot for the
 /// current `.pmem` length, else `None`.
-fn slot_seq_if_valid(base: u32, expected_len: usize) -> Option<u32> {
+fn slot_seq_if_valid(base: u32, expected_len: usize, sig: u32) -> Option<u32> {
+    if read_u32(base + OFF_SIG) != sig {
+        return None;
+    }
     let len = read_u32(base + OFF_LEN) as usize;
     if len != expected_len {
         return None;
@@ -95,6 +115,27 @@ fn slot_seq_if_valid(base: u32, expected_len: usize) -> Option<u32> {
     Some(read_u32(base + OFF_SEQ))
 }
 
+/// One-time maintenance: invalidate both F-RAM snapshot slots so the next boot
+/// is a cold start (`BOOT_COUNT` restarts at 1).
+///
+/// Built only with the `fram_wipe` cargo feature. Because it zeroes each slot's
+/// `len` header, and a zero length can never match the real `.pmem` length,
+/// `slot_seq_if_valid` rejects both slots and `restore()` returns `false`.
+/// Runs in board `init()`, i.e. *before* `restore()` in `init_ram`, so the wipe
+/// takes effect on the very same boot. Flash once with this feature, observe
+/// `Boot #1 (cold start)`, then reflash without it to continue from the fresh
+/// baseline.
+#[cfg(feature = "fram_wipe")]
+pub fn wipe_slots() {
+    write_u32(SLOT_A_BASE + OFF_SEQ, 0);
+    write_u32(SLOT_A_BASE + OFF_LEN, 0);
+    write_u32(SLOT_B_BASE + OFF_SEQ, 0);
+    write_u32(SLOT_B_BASE + OFF_LEN, 0);
+    super::console_line(format_args!(
+        "[PM] FRAM snapshot slots wiped -- next boot is a cold start"
+    ));
+}
+
 /// Restore `.pmem` from the freshest valid F-RAM snapshot.
 ///
 /// Returns `true` if a snapshot was restored (warm boot), `false` if no valid
@@ -102,8 +143,9 @@ fn slot_seq_if_valid(base: u32, expected_len: usize) -> Option<u32> {
 /// back to the flash image.
 pub fn restore() -> bool {
     let len = pmem_len();
-    let a = slot_seq_if_valid(SLOT_A_BASE, len);
-    let b = slot_seq_if_valid(SLOT_B_BASE, len);
+    let sig = firmware_sig();
+    let a = slot_seq_if_valid(SLOT_A_BASE, len, sig);
+    let b = slot_seq_if_valid(SLOT_B_BASE, len, sig);
 
     let (base, seq, picked_b) = match (a, b) {
         (None, None) => return false,
@@ -145,6 +187,7 @@ pub fn checkpoint() {
         write_u32(base + OFF_DATA + len as u32, 0);
         // Header, then the live PM image, then the validity magic LAST.
         write_u32(base + OFF_SEQ, seq);
+        write_u32(base + OFF_SIG, firmware_sig());
         write_u32(base + OFF_LEN, len as u32);
         let src = core::slice::from_raw_parts(pmem_start(), len);
         spi_fram::write(base + OFF_DATA, src);

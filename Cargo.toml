@@ -30,6 +30,9 @@ bench_kv_smaller_tx_sz = []
 msp430_use_timerb = []
 riotbench_no_log_opt = []
 verbose_os_info=[]
+# One-time maintenance (STM32F407G only): wipe the external F-RAM snapshot slots
+# on boot so the next start is a cold start. See pm_persist::wipe_slots.
+fram_wipe=[]
 
 [target.thumbv7m-none-eabi.dependencies]
 cortex-m-semihosting = {version="0.5.0", features=[ "jlink-quirks" ]}

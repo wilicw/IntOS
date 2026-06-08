@@ -123,6 +123,14 @@ def main():
         help="Remove log optimization in the RIOT benchmark",
     )
     parser.add_argument(
+        "--fram_wipe",
+        dest="features",
+        action="append_const",
+        const="fram_wipe",
+        help="STM32F407G only: wipe the external F-RAM snapshot slots on boot so "
+        "BOOT_COUNT restarts at 1 (one-time; reflash without this afterwards)",
+    )
+    parser.add_argument(
         "--size_opt",
         action="store_true",
         help="Perform size optimization",

@@ -40,6 +40,10 @@ pub(super) fn stm32_hprint(args: core::fmt::Arguments) {
 pub fn init() {
     spi_fram::init();
     console_line(format_args!("\n=== STM32F407 IntOS boot ==="));
+    // One-time FRAM wipe (feature-gated): runs before `restore()` in init_ram,
+    // forcing the next boot to be a cold start so BOOT_COUNT restarts at 1.
+    #[cfg(feature = "fram_wipe")]
+    pm_persist::wipe_slots();
     fram_self_test();
 }
 
