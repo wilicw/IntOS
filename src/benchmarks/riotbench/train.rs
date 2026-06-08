@@ -191,11 +191,19 @@ fn task_dt_trainer(qs: PBox<QueueGroupDT>) {
     nv_loop!({
         let dataset = transaction::run_sys(|j, t| {
             let q = qs.as_ref(j).rq;
-            let data = syscalls::sys_queue_receive(q, 5000, t).unwrap();
+            let data = syscalls::sys_queue_receive(q, 5000, t);
             pqueue.clear(j);
             res_vec.clear(j);
             data
         });
+        // Once the producer has finished and drained the queue, the receive
+        // times out with QueueEmpty -- exit the loop gracefully instead of
+        // panicking on `.unwrap()`. During the benchmark the queue always has
+        // data, so this path is only ever taken at shutdown.
+        let dataset = match dataset {
+            Ok(data) => data,
+            Err(_) => break,
+        };
 
         train_decision_tree(
             &dataset.data,
@@ -235,9 +243,13 @@ fn task_lr_trainer(qs: PBox<QueueGroupLR>) {
         // nv_for_loop!(LR_TRAIN_ITER, i, 0=>TASK_ITER, {
         let dataset = transaction::run_sys(|j, t| {
             let q = qs.as_ref(j).rq;
-            let data = syscalls::sys_queue_receive(q, 5000, t).unwrap();
-            data
+            syscalls::sys_queue_receive(q, 5000, t)
         });
+        // Producer finished and drained the queue -> exit gracefully (see DT trainer).
+        let dataset = match dataset {
+            Ok(data) => data,
+            Err(_) => break,
+        };
 
         train(&dataset.data, &dataset.label, &params, 1, 15);
 
@@ -267,14 +279,25 @@ fn task_model_consumer(qs: PBox<QueueGroup2>) {
         // nv_for_loop!(COMSUMER_ITER, i, 0=>TASK_ITER, {
         let dt_pref = dt_model.as_pref();
         let lr_pref = lr_model.as_pref();
-        transaction::run_sys(|j, t| {
+        let ok = transaction::run_sys(|j, t| {
             let q_dt = qs.as_ref(j).rq_dt;
             let q_lr = qs.as_ref(j).rq_lr;
-            let dt_params = syscalls::sys_queue_receive(q_dt, 5000, t).unwrap();
-            let lr_params = syscalls::sys_queue_receive(q_lr, 5000, t).unwrap();
-            dt_pref.write(dt_params, j);
-            lr_pref.write(lr_params, j);
+            match (
+                syscalls::sys_queue_receive(q_dt, 5000, t),
+                syscalls::sys_queue_receive(q_lr, 5000, t),
+            ) {
+                (Ok(dt_params), Ok(lr_params)) => {
+                    dt_pref.write(dt_params, j);
+                    lr_pref.write(lr_params, j);
+                    true
+                }
+                // Producers finished and drained the queues -> exit gracefully.
+                _ => false,
+            }
         });
+        if !ok {
+            break;
+        }
     });
     benchmark_end();
     end_task();
